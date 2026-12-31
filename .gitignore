@@ -1,0 +1,32 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# 构建产物
+build/
+*.app
+*.dmg
+*.zip
+*.xcarchive
+DerivedData/
+.build/
+.swiftpm/
+Package.resolved
+
+# 开发与临时文件
+backups/
+*.bak
+*.log
+tmp/
+.env
+.idea/
+.vscode/
+*.xcuserstate
+xcuserdata/
+*.swp
+*~
+
+# 旧版预览图
+预览图/
