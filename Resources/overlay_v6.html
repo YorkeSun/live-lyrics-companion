@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>直播歌词伴侣 · OBS Overlay</title>
+<link rel="stylesheet" href="/font.css">
+<style>
+  :root {
+    --fs: 58;
+    --sung: #ffe066;
+    --unsung: rgba(255, 255, 255, 0.50);
+    --trc: rgba(255, 255, 255, 0.88);
+    --font: "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", sans-serif;
+    --fw: 700;
+    --ls: 0.02em;
+    --lh: 1.25;
+    --sw: 0px;
+    --sc: #000000;
+    --shA: 0.72;
+    --shB: 2px;
+    --shC: 6px;
+    --opa: 1;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+  }
+  body { font-family: var(--font); color: #fff; }
+
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+
+  #wrap {
+    position: absolute; left: 0; right: 0; bottom: 7vh;
+    display: flex; justify-content: center; align-items: flex-end;
+    padding: 0 4vw; z-index: 1;
+    transition: opacity 0.35s ease; opacity: 0;
+  }
+  #stage {
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    text-align: center; max-width: 92vw;
+    opacity: var(--opa);
+    filter: drop-shadow(0 var(--shB) var(--shC) rgba(0, 0, 0, var(--shA)));
+  }
+  #main {
+    font-size: calc(var(--fs) * 1px);
+    font-weight: var(--fw);
+    line-height: var(--lh);
+    letter-spacing: var(--ls);
+    text-align: inherit;
+    max-width: 100%;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .w {
+    --p: 0;
+    display: inline-block;
+    background-image: linear-gradient(90deg, var(--sung) calc(var(--p) * 100%), var(--unsung) calc(var(--p) * 100%));
+    -webkit-background-clip: text; background-clip: text;
+    color: transparent; -webkit-text-fill-color: transparent;
+    -webkit-text-stroke: var(--sw) var(--sc);
+    transition: none;
+  }
+  #ro {
+    margin-top: 0.18em;
+    font-size: calc(var(--fs) * 0.46px);
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.72);
+    text-align: inherit; max-width: 100%; white-space: pre-wrap;
+  }
+  #tr {
+    margin-top: 0.28em;
+    font-size: calc(var(--fs) * 0.52px);
+    font-weight: 500;
+    text-align: inherit; max-width: 100%; white-space: pre-wrap;
+  }
+  #tr .w {
+    background-image: linear-gradient(90deg, var(--sung) calc(var(--p) * 100%), var(--trc) calc(var(--p) * 100%));
+    -webkit-text-stroke: 0;
+  }
+  #next {
+    margin-top: 0.5em;
+    font-size: calc(var(--fs) * 0.6px);
+    font-weight: 500;
+    color: var(--unsung);
+    opacity: 0.8;
+    text-align: inherit; max-width: 100%; white-space: pre-wrap;
+  }
+  #ro:empty, #next:empty, #tr:empty { display: none; }
+
+
+  /* ================= v1.3.0：模板 / 走马歌词 / 渐隐 / 双行交替 / 隐藏 ================= */
+  #marquee {
+    position: absolute; left: 0; right: 0; bottom: 1.6vh; z-index: 1;
+    overflow: hidden; display: none; opacity: .82; pointer-events: none;
+  }
+  body.marquee #marquee { display: block; }
+  #marquee .mq-track {
+    display: inline-flex; white-space: nowrap; will-change: transform;
+    animation: mqMove 26s linear infinite;
+    font-size: calc(var(--fs) * 0.42px); font-weight: 600; color: var(--trc);
+    letter-spacing: .04em;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+    padding-left: 2vw;
+  }
+  #marquee span { padding-right: 4em; }
+  @keyframes mqMove { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+  body.fade #next, body.fade #tr, body.fade #marquee {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+  }
+
+  body.alt #next {
+    font-size: calc(var(--fs) * 1px);
+    font-weight: var(--fw);
+    line-height: var(--lh);
+    color: var(--unsung);
+    opacity: 1;
+    margin-top: .28em;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  body.alt #tr { margin-top: .16em; }
+
+  body.hidden #wrap, body.hidden #card, body.hidden #fx, body.hidden #marquee,
+  body.hidden #placeholder { opacity: 0 !important; visibility: hidden !important; }
+
+  /* ---------- 10 种演出模板（结构壳；配色/字号由控制台预设一并下发） ---------- */
+  body.tpl-bubble #stage {
+    position: relative;
+    background: rgba(18, 20, 28, 0.74);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 1.1em 1.1em 1.1em 0.25em;
+    padding: 0.4em 0.9em 0.5em;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    filter: none;
+  }
+  body.tpl-bubble #stage::after {
+    content: ""; position: absolute; left: 0.6em; bottom: -0.5em;
+    border-width: 0.5em 0.5em 0 0; border-style: solid;
+    border-color: rgba(18, 20, 28, 0.74) transparent transparent transparent;
+  }
+  body.tpl-tape #stage {
+    background:
+      repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.055) 0 2px, transparent 2px 0.45em),
+      #f6f0e2;
+    color: #1c1a16;
+    padding: 0.34em 0.75em 0.46em;
+    border-radius: 4px;
+    box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28), 0 14px 30px rgba(0, 0, 0, 0.35);
+    filter: none;
+  }
+  body.tpl-tape #ro { color: var(--trc); opacity: .8; }
+  body.tpl-tape #next { opacity: 1; }
+  body.tpl-hero #wrap { bottom: auto; top: 50%; transform: translateY(-50%); }
+  body.tpl-hero #main { font-size: calc(var(--fs) * 1px * 1.32); }
+  body.tpl-hero #stage { max-width: 96vw; }
+  body.tpl-credits #wrap { bottom: 11vh; }
+  body.tpl-credits #main { font-weight: 500; letter-spacing: .05em; }
+  body.tpl-credits #next { font-size: calc(var(--fs) * 0.82px); opacity: .6; }
+  body.tpl-minimal #wrap { bottom: auto; top: 6.5vh; }
+  body.tpl-minimal #stage { filter: none; }
+  body.tpl-minimal #next { font-size: calc(var(--fs) * 0.5px); opacity: .7; }
+  body.tpl-vflow #stage { flex-direction: row; align-items: flex-start; justify-content: center; max-width: none; max-height: 82vh; }
+  body.tpl-vflow #main, body.tpl-vflow #ro, body.tpl-vflow #tr, body.tpl-vflow #next {
+    writing-mode: vertical-rl; text-orientation: mixed; text-align: start; white-space: pre-wrap;
+  }
+  body.tpl-vflow #main { max-height: 76vh; max-width: none; }
+  body.tpl-vflow .w { background-image: linear-gradient(180deg, var(--sung) calc(var(--p) * 100%), var(--unsung) calc(var(--p) * 100%)); }
+  body.tpl-vflow #tr .w { background-image: linear-gradient(180deg, var(--sung) calc(var(--p) * 100%), var(--trc) calc(var(--p) * 100%)); }
+
+
+  /* ================= v1.3.1：自动缩放 / 退场动画 ================= */
+  body.autofit #main, body.autofit #tr { white-space: nowrap; }
+  body.autofit.vertical #main, body.autofit.vertical #tr,
+  body.autofit.tpl-vflow #main, body.autofit.tpl-vflow #tr { white-space: pre-wrap; }
+
+  @keyframes exFade     { to { opacity: 0; } }
+  @keyframes exRise     { to { opacity: 0; transform: translateY(-1.2em) scale(.92); filter: blur(4px); } }
+  @keyframes exSink     { to { opacity: 0; transform: translateY(1em) scale(.94); filter: blur(3px); } }
+  @keyframes exZoom     { to { opacity: 0; transform: scale(.5); } }
+  @keyframes exBlur     { to { opacity: 0; filter: blur(20px); letter-spacing: .35em; } }
+  @keyframes exCharFade { to { opacity: 0; } }
+  @keyframes exDissolve { 0% { opacity: 1; } 100% { opacity: 0; transform: translateY(-.55em) scale(.72); filter: blur(6px); } }
+  @keyframes exScatter  {
+    0% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translate(var(--dx, 0px), var(--dy, -1.6em)) rotate(var(--dr, 24deg)) scale(.5); filter: blur(4px); }
+  }
+  #stage.ghost { position: fixed !important; margin: 0 !important; z-index: 0; pointer-events: none; will-change: transform, opacity, filter; }
+  #stage.ghost.ex-fade   { animation: exFade .7s ease forwards; }
+  #stage.ghost.ex-rise   { animation: exRise .75s cubic-bezier(.3,.6,.3,1) forwards; }
+  #stage.ghost.ex-sink   { animation: exSink .75s cubic-bezier(.3,.6,.3,1) forwards; }
+  #stage.ghost.ex-zoom   { animation: exZoom .7s cubic-bezier(.4,0,.6,1) forwards; }
+  #stage.ghost.ex-blur   { animation: exBlur .8s ease forwards; }
+  #stage.ghost.ex-charFade .w { animation: exCharFade .6s ease forwards !important; animation-delay: calc(var(--i, 0) * .035s) !important; }
+  #stage.ghost.ex-dissolve .w { animation: exDissolve .62s ease forwards !important; animation-delay: calc(var(--i, 0) * .03s) !important; }
+  #stage.ghost.ex-scatter  .w { animation: exScatter .7s ease forwards !important; animation-delay: calc(var(--i, 0) * .028s) !important; }
+  #stage.ghost.ex-dissolve #next, #stage.ghost.ex-scatter #next, #stage.ghost.ex-charFade #next { opacity: 0 !important; }
+
+  /* ---------- alignment ---------- */
+  body.align-left #wrap { justify-content: flex-start; padding-left: 7vw; }
+  body.align-right #wrap { justify-content: flex-end; padding-right: 7vw; }
+  body.align-left #stage { align-items: flex-start; text-align: left; }
+  body.align-right #stage { align-items: flex-end; text-align: right; }
+
+  /* ---------- themes (colors come from the panel; themes add decoration) ---------- */
+  body.theme-glass #stage {
+    background: rgba(16, 18, 26, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 0.55em;
+    padding: 0.28em 0.72em 0.42em;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    filter: none;
+  }
+  body.theme-paper #stage {
+    background: #f5efe0;
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    border-radius: 0.35em;
+    padding: 0.3em 0.8em 0.45em;
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.38);
+    filter: none;
+  }
+  body.theme-paper #ro { color: rgba(30, 25, 20, 0.6); }
+  body.theme-paper #next { color: var(--unsung); opacity: 1; }
+  body.theme-neon #stage {
+    filter: drop-shadow(0 0 0.16em rgba(255, 110, 210, 0.65)) drop-shadow(0 0 0.45em rgba(120, 180, 255, 0.40)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
+  }
+  body.theme-neon #main { letter-spacing: 0.05em; }
+  body.theme-ink #stage { filter: drop-shadow(0 0 10px rgba(0, 0, 0, 0.55)); }
+  body.theme-ink #main { letter-spacing: 0.10em; }
+  body.theme-gold #stage {
+    filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 0 16px rgba(255, 200, 90, 0.38));
+  }
+  body.theme-gold #main { letter-spacing: 0.06em; }
+  body.theme-retro #stage {
+    filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 0 18px rgba(255, 150, 60, 0.38));
+  }
+  body.theme-retro #main { letter-spacing: 0.06em; }
+  body.theme-cyber #stage {
+    filter: drop-shadow(0 0 6px rgba(90, 240, 255, 0.65)) drop-shadow(0 0 20px rgba(180, 110, 255, 0.45));
+  }
+  body.theme-cyber #main { letter-spacing: 0.05em; }
+  body.theme-sunset #stage {
+    filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 22px rgba(255, 120, 80, 0.38));
+  }
+  body.theme-mono #stage { filter: none; }
+  body.theme-candy #stage {
+    filter: drop-shadow(0 0 10px rgba(255, 150, 220, 0.55)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+  }
+  body.theme-stage #stage {
+    filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.55));
+  }
+  body.theme-stage #main { letter-spacing: 0.04em; }
+
+  /* ---------- orientation / vertical writing ---------- */
+  body.orientation-portrait #wrap { bottom: 18vh; padding: 0 6vw; }
+  body.orientation-portrait #main { font-size: calc(var(--fs) * 1px * 1.12); line-height: calc(var(--lh) * 1.12); max-width: 88vw; }
+  body.orientation-portrait #ro { font-size: calc(var(--fs) * 0.48px); }
+  body.orientation-portrait #tr { font-size: calc(var(--fs) * 0.56px); }
+  body.orientation-portrait #next { font-size: calc(var(--fs) * 0.64px); }
+
+  body.vertical #stage {
+    flex-direction: row; align-items: flex-start; justify-content: center;
+    max-width: none; max-height: 80vh;
+  }
+  body.vertical #main, body.vertical #ro, body.vertical #tr, body.vertical #next {
+    writing-mode: vertical-rl; text-orientation: mixed;
+    text-align: start; white-space: pre-wrap;
+  }
+  body.vertical #main { max-height: 74vh; max-width: none; }
+  body.vertical #ro, body.vertical #tr, body.vertical #next { margin-top: 0; margin-right: 0.4em; }
+  body.vertical #ro { margin-top: 0; margin-left: 0.25em; }
+  body.vertical #next { margin-right: 0.25em; }
+  body.vertical #stage { gap: 0.25em; }
+  body.vertical .w {
+    background-image: linear-gradient(180deg, var(--sung) calc(var(--p) * 100%), var(--unsung) calc(var(--p) * 100%));
+  }
+  body.vertical #tr .w {
+    background-image: linear-gradient(180deg, var(--sung) calc(var(--p) * 100%), var(--trc) calc(var(--p) * 100%));
+  }
+
+  /* ---------- entry animations（字体出现方式 · v1.3.0 加强幅度与时长） ---------- */
+  @keyframes lbFade   { from { opacity: 0; transform: translateY(.22em) } to { opacity: 1; transform: none } }
+  @keyframes lbZoom   { 0% { opacity: 0; transform: scale(2.1) rotate(-3deg) } 60% { opacity: 1 } 100% { opacity: 1; transform: scale(1) } }
+  @keyframes lbPop    { 0% { opacity: 0; transform: scale(.15) rotate(-14deg) } 55% { opacity: 1; transform: scale(1.32) rotate(5deg) } 78% { transform: scale(.94) rotate(-1deg) } 100% { transform: scale(1) } }
+  @keyframes lbUp     { from { opacity: 0; transform: translateY(1.3em) scale(.9) } to { opacity: 1; transform: none } }
+  @keyframes lbBlur   { from { opacity: 0; filter: blur(30px); letter-spacing: .5em } to { opacity: 1; filter: blur(0); letter-spacing: inherit } }
+  @keyframes lbRot    { from { opacity: 0; transform: rotate(-38deg) scale(.35) translateY(.5em) } to { opacity: 1; transform: none } }
+  @keyframes lbBounce { 0% { opacity: 0; transform: translateY(-1.6em) scale(.7) } 40% { opacity: 1; transform: translateY(.22em) scale(1.14) } 62% { transform: translateY(-.18em) scale(.96) } 82% { transform: translateY(.08em) } 100% { transform: none } }
+  @keyframes lbWipe   { from { clip-path: inset(0 100% 0 0); opacity: .2 } to { clip-path: inset(0 0 0 0); opacity: 1 } }
+  @keyframes cardIn   { from { opacity: 0; transform: translateY(-14px) scale(.97) } to { opacity: 1; transform: none } }
+
+  #main.anim-fade .w     { animation: lbFade .62s cubic-bezier(.2,.8,.2,1) both; }
+  #main.anim-zoom .w     { animation: lbZoom .68s cubic-bezier(.16,.9,.3,1.12) both; }
+  #main.anim-pop .w      { animation: lbPop .72s cubic-bezier(.2,.9,.3,1.18) both; }
+  #main.anim-slideUp .w  { animation: lbUp .66s cubic-bezier(.16,.86,.24,1.08) both; }
+  #main.anim-rotateIn .w { animation: lbRot .72s cubic-bezier(.2,.8,.3,1.12) both; }
+  #main.anim-bounce .w   { animation: lbBounce .9s cubic-bezier(.28,.6,.3,1) both; }
+  #main.anim-blurIn      { animation: lbBlur .82s cubic-bezier(.2,.8,.2,1) both; }
+  #main.anim-wipe        { animation: lbWipe .78s cubic-bezier(.3,.8,.3,1) both; }
+  #main.anim-blurIn .w, #main.anim-wipe .w { animation: none; }
+
+  /* ---------- song title card（歌名报幕卡） ---------- */
+  #card {
+    position: absolute; top: 5vh; left: 4vw; z-index: 2;
+    display: flex; flex-direction: column; gap: .18em;
+    padding: .72em 1.15em .8em 1.35em;
+    border-radius: 14px;
+    background: rgba(14, 16, 22, 0.66);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    color: #fff; max-width: 56vw; pointer-events: none;
+    font-family: var(--font);
+    opacity: 0; transform: translateY(-12px);
+    transition: opacity .4s ease, transform .4s ease;
+  }
+  #card::before {
+    content: ""; position: absolute; left: 0; top: 14%; bottom: 14%; width: 4px;
+    border-radius: 4px; background: var(--sung);
+  }
+  #card.show { opacity: 1; transform: none; }
+  #cardPlat {
+    font-size: calc(var(--fs) * 0.22px);
+    letter-spacing: .08em; opacity: .65; text-transform: uppercase;
+  }
+  #cardTitle {
+    font-size: calc(var(--fs) * 0.50px);
+    font-weight: 700; line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #cardArtist {
+    font-size: calc(var(--fs) * 0.32px);
+    opacity: .78; line-height: 1.25;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  body.orientation-portrait #card { left: 6vw; right: 6vw; max-width: none; top: 4vh; }
+  body.preview #card { left: 4%; top: 6%; max-width: 80%; }
+
+  /* ---------- control-panel preview (?preview=1) ---------- */
+  body.preview { background: #101318; }
+  body.preview::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(120% 90% at 50% 20%, #2c3446 0%, #171b24 55%, #0d0f14 100%);
+  }
+  body.preview #wrap { z-index: 1; }
+  #placeholder { display: none; }
+  body.preview #placeholder {
+    display: block; position: absolute; left: 0; right: 0; top: 45%;
+    text-align: center; color: rgba(255, 255, 255, 0.35);
+    font-size: calc(var(--fs) * 0.32px); letter-spacing: 0.08em; z-index: 1;
+  }
+  body.preview.has-lyric #placeholder { display: none; }
+</style>
+</head>
+<body class="theme-simple orientation-landscape">
+  <canvas id="fx"></canvas>
+  <div id="placeholder">等待播放音乐…</div>
+  <div id="card">
+    <span id="cardPlat"></span>
+    <div id="cardTitle"></div>
+    <div id="cardArtist"></div>
+  </div>
+  <div id="wrap">
+    <div id="stage">
+      <div id="main"></div>
+      <div id="ro"></div>
+      <div id="tr"></div>
+      <div id="next"></div>
+    </div>
+  </div>
+  <div id="marquee"><div class="mq-track"><span class="mq-a"></span><span class="mq-b"></span></div></div>
+
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  var isPreview = params.get('preview') === '1';
+  var noAnim = params.get('noanim') === '1';
+
+  var wrap = document.getElementById('wrap');
+  if (noAnim) wrap.style.transition = 'none';
+  if (noAnim) document.getElementById('card').style.transition = 'none';
+  // 预览 iframe 不使用淡入过渡，避免嵌入缩放后首帧停留在透明状态
+  if (isPreview) { wrap.style.transition = 'none'; document.getElementById('card').style.transition = 'none'; }
+  var elStage = document.getElementById('stage');
+  var elMain = document.getElementById('main');
+  var elRo = document.getElementById('ro');
+  var elTr = document.getElementById('tr');
+  var elNext = document.getElementById('next');
+  var cardEl = document.getElementById('card');
+  var cardPlat = document.getElementById('cardPlat');
+  var cardTitle = document.getElementById('cardTitle');
+  var cardArtist = document.getElementById('cardArtist');
+
+  var state = null;
+  var styleKey = '';
+  var lyricKey = '';
+  var lines = [];
+  var curIdx = -2;
+  var wordSpans = [];   // [{el, t, d}]
+  var trSpans = [];     // [{el, t0, t1}]
+  var S = {};           // current style (normalized)
+  var hasLyric = false;
+  var cardTrackKey = '';
+  var cardShownAt = 0;
+  var mqKey = '';
+  var mqA = document.querySelector('#marquee .mq-a');
+  var mqB = document.querySelector('#marquee .mq-b');
+
+  // 预览样片：控制台预览在空闲/暂停时自动循环内置样片，保证样式与动效始终可见可调
+  var DEMO_LINES = [
+    { t: 0.0,  e: 3.6,  text: '故事的小黄花 从出生那年就飘着', tr: 'The little yellow flower has been floating since the year we were born' },
+    { t: 3.8,  e: 7.4,  text: '童年的荡秋千 随记忆一直晃到现在', tr: 'The childhood swing keeps swaying in memory until now' },
+    { t: 7.6,  e: 11.4, text: '吹着前奏望着天空 我想起花瓣试着掉落', tr: 'Playing the prelude, gazing at the sky, I recall petals falling' },
+    { t: 11.6, e: 15.6, text: '为你翘课的那一天 花落的那一天', tr: 'The day I skipped class for you, the day the flowers fell' }
+  ];
+  function demoState() {
+    var L = DEMO_LINES;
+    var total = 19.0;
+    var nowSec = Date.now() / 1000;
+    var el = nowSec % total;
+    return {
+      status: 'playing', lead: 0,
+      track: { title: '晴天', artist: '周杰伦 · 预览样片', platform: 'demo', elapsed: el, timestamp: nowSec, rate: 1, playing: true, app: '预览样片' },
+      lyric: { platform: 'demo', id: 'demo', lines: L }
+    };
+  }
+
+  function effectiveState() {
+    var st = state;
+    if (isPreview) {
+      var empty = !st || !st.track || !st.lyric || !st.lyric.lines || !st.lyric.lines.length;
+      if (empty) st = demoState();
+    }
+    // 预览切到样片时，把样片行同步给渲染用的 lines（真实歌曲到来后由 poll 覆盖）
+    if (isPreview && st && st.lyric && st.lyric.id === 'demo' && lines !== DEMO_LINES) {
+      lines = DEMO_LINES;
+      lyricKey = 'demo';
+      curIdx = -2;
+    }
+    return st;
+  }
+
+  function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+
+  function normStyle(s) {
+    s = s || {};
+    return {
+      theme: s.theme || 'simple',
+      orientation: s.orientation || 'landscape',
+      vertical: !!s.vertical,
+      font: s.font || 'PingFang SC',
+      fontSize: Number(s.fontSize) || 58,
+      fontWeight: Number(s.fontWeight) || 700,
+      letterSpacing: (s.letterSpacing === 0 || s.letterSpacing) ? Number(s.letterSpacing) : 0.02,
+      lineHeight: Number(s.lineHeight) || 1.25,
+      align: s.align || 'center',
+      sung: s.sung || '#ffe066',
+      unsung: s.unsung || 'rgba(255,255,255,0.50)',
+      transColor: s.transColor || 'rgba(255,255,255,0.88)',
+      textOpacity: (s.textOpacity === 0 || s.textOpacity) ? Number(s.textOpacity) : 1,
+      strokeWidth: Number(s.strokeWidth) || 0,
+      strokeColor: s.strokeColor || '#000000',
+      shadow: (s.shadow === 0 || s.shadow) ? Number(s.shadow) : 1,
+      karaoke: s.karaoke !== false,
+      showNext: s.showNext !== false,
+      showTrans: s.showTrans !== false,
+      showRomaji: s.showRomaji === true,
+      convertScript: s.convertScript || 'none',
+      anim: s.anim || 'fade',
+      particles: s.particles || 'none',
+      particleDensity: (s.particleDensity === 0 || s.particleDensity) ? Number(s.particleDensity) : 50,
+      titleMode: s.titleMode || 'change',
+      titleSeconds: Number(s.titleSeconds) || 4,
+      template: s.template || 'classic',
+      marquee: !!s.marquee,
+      fadeEdges: !!s.fadeEdges,
+      nextAlt: !!s.nextAlt,
+      hidden: !!s.hidden,
+      autoFit: s.autoFit !== false,
+      exitAnim: s.exitAnim || 'dissolve',
+      particleSize: (s.particleSize === 0 || s.particleSize) ? Number(s.particleSize) : 50
+    };
+  }
+
+  function composeBodyClass() {
+    document.body.className =
+      'theme-' + S.theme +
+      ' orientation-' + S.orientation +
+      (S.vertical ? ' vertical' : '') +
+      ' align-' + S.align +
+      ' tpl-' + S.template +
+      (S.marquee ? ' marquee' : '') +
+      (S.fadeEdges ? ' fade' : '') +
+      (S.nextAlt ? ' alt' : '') +
+      (S.hidden ? ' hidden' : '') +
+      (S.autoFit ? ' autofit' : '') +
+      (isPreview ? ' preview' : '') +
+      (hasLyric ? ' has-lyric' : '');
+  }
+
+  function applyStyle(s) {
+    var ns = normStyle(s);
+    var key = JSON.stringify(ns);
+    if (key === styleKey) return;
+    styleKey = key;
+    S = ns;
+    var root = document.documentElement.style;
+    root.setProperty('--fs', String(S.fontSize));
+    root.setProperty('--sung', S.sung);
+    root.setProperty('--unsung', S.unsung);
+    root.setProperty('--trc', S.transColor);
+    root.setProperty('--font', '"' + S.font + '", "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", sans-serif');
+    root.setProperty('--fw', String(S.fontWeight));
+    root.setProperty('--ls', S.letterSpacing + 'em');
+    root.setProperty('--lh', String(S.lineHeight));
+    var swPx = Math.max(0, S.strokeWidth) * (S.fontSize / 58);
+    root.setProperty('--sw', swPx.toFixed(2) + 'px');
+    root.setProperty('--sc', S.strokeColor);
+    root.setProperty('--shA', (S.shadow * 0.72).toFixed(2));
+    root.setProperty('--shB', (2 + S.shadow * 5).toFixed(1) + 'px');
+    root.setProperty('--shC', (4 + S.shadow * 12).toFixed(1) + 'px');
+    root.setProperty('--opa', String(S.textOpacity));
+    composeBodyClass();
+    fxColor = S.sung;
+    syncParticles();
+    curIdx = -2;   // force rebuild so new style/animation applies at once
+  }
+
+  function findLineIndex(pos) {
+    var lo = 0, hi = lines.length - 1, ans = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (lines[mid].t <= pos + 0.05) { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return ans;
+  }
+
+  function makeSpan(cls, text) {
+    var sp = document.createElement('span');
+    sp.className = cls;
+    sp.textContent = text;
+    return sp;
+  }
+
+  function clearMain() {
+    elMain.textContent = '';
+    elRo.textContent = '';
+    elTr.textContent = '';
+    elNext.textContent = '';
+    elMain.className = '';
+    wordSpans = []; trSpans = [];
+  }
+
+  function buildLine(idx) {
+    clearMain();
+    if (idx < 0) {
+      elMain.style.visibility = 'hidden';
+      elNext.textContent = ((S.showNext || S.nextAlt) && lines.length) ? lines[0].text : '';
+      return;
+    }
+    elMain.style.visibility = 'visible';
+    var line = lines[idx];
+    var anim = noAnim ? 'none' : S.anim;
+    var perSpan = ['fade', 'zoom', 'pop', 'slideUp', 'rotateIn', 'bounce'].indexOf(anim) >= 0;
+    if (anim !== 'none' && anim !== 'typewriter') elMain.className = 'anim-' + anim;
+
+    var spans = [];
+    if (line.words && line.words.length) {
+      for (var i = 0; i < line.words.length; i++) {
+        var w = line.words[i];
+        var sp = makeSpan('w', w.w);
+        elMain.appendChild(sp);
+        wordSpans.push({ el: sp, t: w.t, d: w.d });
+        spans.push(sp);
+      }
+    } else {
+      // 整行拆成单字，逐字渐变 + 逐字入场动画
+      var chars = Array.from(line.text || '');
+      var t0 = line.t, t1 = Math.max(line.e, line.t + 0.3);
+      if (t1 - t0 < chars.length * 0.08) t1 = t0 + chars.length * 0.08;
+      for (var k = 0; k < chars.length; k++) {
+        var cs = makeSpan('w', chars[k]);
+        elMain.appendChild(cs);
+        var ct = t0 + (t1 - t0) * (k / Math.max(1, chars.length));
+        var cd = Math.max(0.05, (t1 - t0) / Math.max(1, chars.length));
+        wordSpans.push({ el: cs, t: ct, d: cd });
+        spans.push(cs);
+      }
+    }
+    for (var j = 0; j < spans.length; j++) {
+      spans[j].style.setProperty('--i', String(j));
+      if (perSpan) spans[j].style.animationDelay = (j * 0.055).toFixed(3) + 's';
+    }
+
+    // 读音（罗马音/拼音）
+    if (S.showRomaji && line.ro) elRo.textContent = line.ro;
+
+    // 译文
+    if (S.showTrans && line.tr) {
+      var trLine = line.tr;
+      if (line.words && line.words.length && trLine.length) {
+        var a0 = line.t, a1 = Math.max(line.e, line.t + 0.5);
+        var tchars = Array.from(trLine);
+        for (var m = 0; m < tchars.length; m++) {
+          var tspan = makeSpan('w', tchars[m]);
+          elTr.appendChild(tspan);
+          trSpans.push({
+            el: tspan,
+            t0: a0 + (a1 - a0) * (m / tchars.length),
+            t1: a0 + (a1 - a0) * ((m + 1) / tchars.length)
+          });
+        }
+      } else {
+        var s2 = makeSpan('w', trLine);
+        elTr.appendChild(s2);
+        trSpans.push({ el: s2, t0: line.t, t1: Math.max(line.e, line.t + 0.5) });
+      }
+    }
+    elNext.textContent = ((S.showNext || S.nextAlt) && idx + 1 < lines.length) ? lines[idx + 1].text : '';
+    var trWs = elTr.querySelectorAll('.w');
+    for (var ti = 0; ti < trWs.length; ti++) trWs[ti].style.setProperty('--i', String(ti));
+    fitStage();
+  }
+
+  // ---------- v1.3.1 自动缩放：固定文字框内单行自适应字号（默认开启） ----------
+  function fitLine(el, avail, vertical) {
+    if (!el) return;
+    el.style.fontSize = '';
+    if (!S.autoFit || !el.textContent) return;
+    var spans = el.querySelectorAll('.w');
+    if (!spans.length) return;
+    var total = 0;
+    for (var i = 0; i < spans.length; i++) {
+      total += vertical ? spans[i].offsetHeight : spans[i].offsetWidth;
+    }
+    if (total <= 0 || total <= avail) return;
+    var cs = getComputedStyle(el);
+    var base = parseFloat(cs.fontSize) || S.fontSize;
+    var factor = Math.max(0.22, avail / total);
+    el.style.fontSize = (base * factor).toFixed(2) + 'px';
+  }
+
+  function fitStage() {
+    if (!S.autoFit) return;
+    var vertical = !!(S.vertical || S.template === 'vflow');
+    var cw = getComputedStyle(wrap);
+    var availW = window.innerWidth - parseFloat(cw.paddingLeft) - parseFloat(cw.paddingRight);
+    if (S.template === 'bubble') {
+      var csS = getComputedStyle(elStage);
+      availW -= parseFloat(csS.paddingLeft) + parseFloat(csS.paddingRight) + 8;
+    }
+    var availH = window.innerHeight * (S.orientation === 'portrait' ? 0.78 : 0.74);
+    var avail = Math.max(80, vertical ? availH : availW);
+    fitLine(elMain, avail, vertical);
+    fitLine(elTr, avail, vertical);
+  }
+
+  // ---------- v1.3.1 退场动画：换句时旧句以所选方式慢慢消失 ----------
+  var activeGhost = null;
+  function spawnGhost() {
+    if (!elStage || !elStage.textContent.trim()) return;
+    var exit = S.exitAnim || 'dissolve';
+    if (exit === 'none' || noAnim) return;
+    var r = elStage.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    if (activeGhost && activeGhost.parentNode) activeGhost.parentNode.removeChild(activeGhost);
+    var g = elStage.cloneNode(true);
+    g.classList.add('ghost', 'ex-' + exit);
+    var gm = g.querySelector('#main');
+    if (gm) gm.className = '';
+    var gn = g.querySelector('#next');
+    if (gn) gn.textContent = '';
+    var gnext = g.querySelector('#next');
+    if (exit === 'scatter') {
+      var ws = g.querySelectorAll('.w');
+      for (var i = 0; i < ws.length; i++) {
+        ws[i].style.setProperty('--dx', ((Math.random() - 0.5) * 3.6).toFixed(2) + 'em');
+        ws[i].style.setProperty('--dy', (-(0.5 + Math.random() * 1.6)).toFixed(2) + 'em');
+        ws[i].style.setProperty('--dr', ((Math.random() - 0.5) * 100).toFixed(0) + 'deg');
+      }
+    }
+    g.style.left = r.left + 'px';
+    g.style.top = r.top + 'px';
+    g.style.width = r.width + 'px';
+    g.style.transform = 'none';
+    document.body.appendChild(g);
+    activeGhost = g;
+    setTimeout(function () {
+      if (g.parentNode) g.parentNode.removeChild(g);
+      if (activeGhost === g) activeGhost = null;
+    }, 2200);
+  }
+
+  function render() {
+    requestAnimationFrame(render);
+    var now = Date.now();
+    var dt = render.last ? Math.min(0.05, (now - render.last) / 1000) : 0.016;
+    render.last = now;
+
+    var st = effectiveState();
+    // ---- title card ----
+    var trackNow = (st && st.track && st.lyric) ? st.track : null;
+    var tk = trackNow ? (trackNow.title + '|' + trackNow.artist) : '';
+    if (tk && tk !== cardTrackKey) {
+      cardTrackKey = tk;
+      cardShownAt = now;
+      var pn = { netease: '网易云音乐', qq: 'QQ 音乐', soda: '汽水音乐', demo: '预览样片 · 未播放时循环', other: (trackNow.app || '其他播放器') }[trackNow.platform] || (trackNow.app || '音乐');
+      cardPlat.textContent = pn;
+      cardTitle.textContent = trackNow.title || '';
+      cardArtist.textContent = trackNow.artist || '';
+    }
+    if (!tk) cardTrackKey = '';
+    var cardVisible = false;
+    if (trackNow && S.titleMode !== 'off') {
+      if (S.titleMode === 'always') cardVisible = true;
+      else if (S.titleMode === 'change') cardVisible = (now - cardShownAt) < (S.titleSeconds * 1000);
+    }
+    if (cardVisible !== cardEl.classList.contains('show')) cardEl.classList.toggle('show', cardVisible);
+
+    // ---- particles ----
+    drawParticles(dt);
+
+    // ---- lyrics ----
+    if (!st || !st.lyric || !st.track || !lines.length) {
+      if (wrap.style.opacity !== '0') {
+        wrap.style.opacity = '0';
+        if (hasLyric) { hasLyric = false; composeBodyClass(); }
+      }
+      return;
+    }
+    if (wrap.style.opacity !== '1') {
+      wrap.style.opacity = '1';
+      hasLyric = true;
+      composeBodyClass();
+    }
+    var track = st.track;
+    var pos = track.elapsed || 0;
+    var rate = (track.rate > 0.001) ? track.rate : (track.playing ? 1 : 0);
+    if (rate > 0) pos += Math.max(0, Date.now() / 1000 - track.timestamp) * rate;
+    pos += (st.lead || 0);
+
+    var idx = findLineIndex(pos);
+    if (idx !== curIdx) {
+      if (curIdx >= 0) spawnGhost();
+      curIdx = idx;
+      buildLine(idx);
+    }
+    // 走马歌词：把后续若干句拼成滚动条，两句同内容无缝循环
+    if (S.marquee && lines.length) {
+      var parts = [];
+      var startAt = Math.max(0, idx + 1);
+      for (var mi = 0; mi < 6; mi++) {
+        var ml = lines[(startAt + mi) % lines.length];
+        if (ml && ml.text) parts.push(ml.text);
+      }
+      var mtext = parts.join('   ✦   ');
+      var mk = idx + '|' + mtext;
+      if (mk !== mqKey) {
+        mqKey = mk;
+        if (mqA) mqA.textContent = mtext;
+        if (mqB) mqB.textContent = mtext;
+      }
+    }
+    if (idx < 0) return;
+
+    if (S.anim === 'typewriter' && !noAnim) {
+      for (var q = 0; q < wordSpans.length; q++) {
+        wordSpans[q].el.style.opacity = (pos >= wordSpans[q].t) ? '1' : '0';
+      }
+    }
+    if (wordSpans.length) {
+      if (S.karaoke) {
+        for (var i = 0; i < wordSpans.length; i++) {
+          var w = wordSpans[i];
+          var p = (w.d > 0) ? clamp01((pos - w.t) / w.d) : (pos >= w.t ? 1 : 0);
+          w.el.style.setProperty('--p', p.toFixed(3));
+        }
+      } else {
+        for (var i2 = 0; i2 < wordSpans.length; i2++) {
+          wordSpans[i2].el.style.setProperty('--p', '1');
+        }
+      }
+    }
+    for (var j = 0; j < trSpans.length; j++) {
+      var tr = trSpans[j];
+      tr.el.style.setProperty('--p', clamp01((pos - tr.t0) / Math.max(0.05, tr.t1 - tr.t0)).toFixed(3));
+    }
+  }
+
+  // ================= particles =================
+  var canvas = document.getElementById('fx');
+  var ctx = canvas.getContext('2d');
+  var fxColor = '#ffe066';
+  var fxW = 0, fxH = 0, fxDpr = 1;
+  var ps = [];
+  var fxType = 'none', fxDensity = 50, fxSize = 50;
+  function fxScale() { return 0.25 + Math.max(0, Math.min(100, fxSize)) / 100 * 1.5; }
+
+  function resizeFx() {
+    fxDpr = Math.min(2, window.devicePixelRatio || 1);
+    fxW = window.innerWidth; fxH = window.innerHeight;
+    canvas.width = Math.max(1, Math.round(fxW * fxDpr));
+    canvas.height = Math.max(1, Math.round(fxH * fxDpr));
+    ctx.setTransform(fxDpr, 0, 0, fxDpr, 0, 0);
+    if (fxType !== 'none' && ps.length === 0) seedParticles();
+  }
+  window.addEventListener('resize', function () { resizeFx(); if (curIdx >= -1) fitStage(); });
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function makeParticle(type) {
+    var W = fxW, H = fxH;
+    var p = makeParticleBase(type, W, H);
+    if (p && p.r) p.r *= fxScale();
+    return p;
+  }
+
+  function makeParticleBase(type, W, H) {
+    switch (type) {
+      case 'snow':
+        return { x: rand(0, W), y: rand(-H, H), r: rand(1.4, 3.2), vy: rand(22, 60), vx: rand(-12, 12), ph: rand(0, 6.28), sw: rand(10, 26), a: rand(0.35, 0.85), glyph: Math.random() < 0.4, rot: rand(0, 6.28), vr: rand(-0.6, 0.6) };
+      case 'petal':
+        return { x: rand(0, W), y: rand(-H, H), r: rand(4, 8), vy: rand(28, 62), vx: rand(-18, 18), ph: rand(0, 6.28), sw: rand(18, 44), a: rand(0.45, 0.85), rot: rand(0, 6.28), vr: rand(-2.2, 2.2) };
+      case 'star':
+        return { x: rand(0, W), y: rand(0, H), r: rand(5, 12), ph: rand(0, 6.28), tw: rand(0.8, 2.4), a: rand(0.3, 0.9), vy: rand(-4, 4), vx: rand(-4, 4) };
+      case 'bubble':
+        return { x: rand(0, W), y: rand(0, H), r: rand(3, 12), vy: rand(-52, -18), vx: rand(-8, 8), ph: rand(0, 6.28), sw: rand(8, 22), a: rand(0.22, 0.55) };
+      case 'spark':
+        return { x: rand(0, W), y: rand(H * 0.55, H), r: rand(1.2, 3), vy: rand(-95, -40), vx: rand(-28, 28), a: rand(0.6, 1), life: rand(0, 1) };
+      case 'note':
+        return { x: rand(0, W), y: rand(H * 0.5, H + 30), r: rand(13, 26), vy: rand(-42, -20), vx: rand(-10, 10), ph: rand(0, 6.28), sw: rand(10, 26), a: rand(0.35, 0.75), ch: Math.random() < 0.5 ? '♪' : '♫', rot: rand(-0.3, 0.3) };
+      case 'butterfly':
+        var bh = ['#ffb3d9', '#b3e5ff', '#ffe6a3', '#d9b3ff', '#a8ffd9'][Math.floor(rand(0, 5))];
+        return { x: rand(-40, W), y: rand(H * 0.15, H * 0.95), r: rand(9, 19), vy: rand(-26, -8), vx: rand(14, 42), ph: rand(0, 6.28), sw: rand(24, 70), a: rand(0.55, 0.95), col: bh, rot: rand(-0.24, 0.24) };
+    }
+    return null;
+  }
+
+  function desiredCount() {
+    if (fxType === 'none') return 0;
+    return Math.round(6 + Math.max(0, Math.min(100, fxDensity)) * 1.14);
+  }
+
+  function seedParticles() {
+    ps = [];
+    var n = desiredCount();
+    for (var i = 0; i < n; i++) {
+      var p = makeParticle(fxType);
+      if (p) ps.push(p);
+    }
+  }
+
+  function syncParticles() {
+    var t = S.particles || 'none';
+    var d = (S.particleDensity === 0 || S.particleDensity) ? S.particleDensity : 50;
+    var z = (S.particleSize === 0 || S.particleSize) ? Number(S.particleSize) : 50;
+    if (t !== fxType || d !== fxDensity || z !== fxSize || ps.length !== desiredCount()) {
+      fxType = t; fxDensity = d; fxSize = z;
+      seedParticles();
+    }
+  }
+
+  function drawParticles(dt) {
+    ctx.clearRect(0, 0, fxW, fxH);
+    if (fxType === 'none' || !ps.length) return;
+    var W = fxW, H = fxH;
+    var t = performance.now() / 1000;
+    for (var i = 0; i < ps.length; i++) {
+      var p = ps[i];
+      // update
+      if (fxType === 'snow') {
+        p.y += p.vy * dt; p.x += (p.vx + Math.sin(t * 0.8 + p.ph) * p.sw) * dt; p.rot += p.vr * dt;
+        if (p.y > H + 12) { p.y = -12; p.x = rand(0, W); }
+        if (p.x < -20) p.x = W + 10; if (p.x > W + 20) p.x = -10;
+      } else if (fxType === 'petal') {
+        p.y += p.vy * dt; p.x += (p.vx + Math.sin(t * 1.1 + p.ph) * p.sw) * dt; p.rot += p.vr * dt;
+        if (p.y > H + 14) { p.y = -14; p.x = rand(0, W); }
+        if (p.x < -20) p.x = W + 10; if (p.x > W + 20) p.x = -10;
+      } else if (fxType === 'star') {
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.x < -10) p.x = W + 10; if (p.x > W + 10) p.x = -10;
+        if (p.y < -10) p.y = H + 10; if (p.y > H + 10) p.y = -10;
+      } else if (fxType === 'bubble') {
+        p.y += p.vy * dt; p.x += (p.vx + Math.sin(t + p.ph) * p.sw) * dt;
+        if (p.y < -16) { p.y = H + 16; p.x = rand(0, W); }
+      } else if (fxType === 'spark') {
+        p.y += p.vy * dt; p.x += p.vx * dt; p.life += dt * 0.55;
+        if (p.life >= 1 || p.y < -10) {
+          p.x = rand(0, W); p.y = rand(H * 0.6, H); p.vy = rand(-95, -40); p.vx = rand(-28, 28); p.life = 0; p.r = rand(1.2, 3) * fxScale();
+        }
+      } else if (fxType === 'note') {
+        p.y += p.vy * dt; p.x += (p.vx + Math.sin(t * 1.2 + p.ph) * p.sw) * dt;
+        if (p.y < -40) { p.y = H + 30; p.x = rand(0, W); }
+      } else if (fxType === 'butterfly') {
+        p.x += p.vx * dt; p.y += (p.vy + Math.sin(t * 1.7 + p.ph) * p.sw) * dt;
+        p.rot = Math.sin(t * 0.9 + p.ph) * 0.22;
+        if (p.x > W + 50) { p.x = -50; p.y = rand(H * 0.15, H * 0.95); }
+        if (p.y < -30) p.y = H + 20; if (p.y > H + 30) p.y = -20;
+      }
+      // draw
+      ctx.save();
+      if (fxType === 'snow') {
+        if (p.glyph) {
+          ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+          ctx.font = (p.r * 4.2) + 'px sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = 'rgba(255,255,255,' + p.a.toFixed(2) + ')';
+          ctx.fillText('❄', 0, 0);
+        } else {
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832);
+          ctx.fillStyle = 'rgba(255,255,255,' + p.a.toFixed(2) + ')'; ctx.fill();
+        }
+      } else if (fxType === 'petal') {
+        ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        ctx.beginPath(); ctx.ellipse(0, 0, p.r, p.r * 0.55, 0, 0, 6.2832);
+        ctx.fillStyle = 'rgba(255,183,205,' + p.a.toFixed(2) + ')'; ctx.fill();
+      } else if (fxType === 'star') {
+        var aa = p.a * (0.55 + 0.45 * Math.sin(t * p.tw + p.ph));
+        ctx.font = (p.r * 2) + 'px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255,232,150,' + Math.max(0, aa).toFixed(2) + ')';
+        ctx.fillText('✦', p.x, p.y);
+      } else if (fxType === 'bubble') {
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832);
+        ctx.strokeStyle = 'rgba(255,255,255,' + p.a.toFixed(2) + ')';
+        ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.beginPath(); ctx.arc(p.x - p.r * 0.32, p.y - p.r * 0.32, p.r * 0.22, 0, 6.2832);
+        ctx.fillStyle = 'rgba(255,255,255,' + (p.a * 0.8).toFixed(2) + ')'; ctx.fill();
+      } else if (fxType === 'spark') {
+        var sa = Math.max(0, 1 - p.life) * p.a;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.2832);
+        ctx.fillStyle = 'rgba(255,196,110,' + sa.toFixed(2) + ')'; ctx.fill();
+      } else if (fxType === 'note') {
+        ctx.translate(p.x, p.y); ctx.rotate(p.rot + Math.sin(t + p.ph) * 0.15);
+        ctx.font = (p.r * 1.8) + 'px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = hexToRgba(fxColor, p.a);
+        ctx.fillText(p.ch, 0, 0);
+      } else if (fxType === 'butterfly') {
+        // 灵蝶光景：扇翅蝴蝶 + 柔和光晕
+        var flap = 0.28 + Math.abs(Math.sin(t * 8.5 + p.ph)) * 0.72;   // 翅膀横向开合
+        ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+        var glow = ctx.createRadialGradient(0, 0, 0, 0, 0, p.r * 3.2);
+        glow.addColorStop(0, hexToRgba(p.col, 0.42 * p.a));
+        glow.addColorStop(1, hexToRgba(p.col, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(0, 0, p.r * 3.2, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = hexToRgba(p.col, p.a);
+        for (var side = -1; side <= 1; side += 2) {
+          // 上翅
+          ctx.save();
+          ctx.scale(side * flap, 1);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(p.r * 0.35, -p.r * 1.5, p.r * 1.55, -p.r * 1.15, p.r * 1.25, -p.r * 0.05);
+          ctx.bezierCurveTo(p.r * 1.05, p.r * 0.35, p.r * 0.4, p.r * 0.2, 0, 0);
+          ctx.fill();
+          // 下翅
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(p.r * 0.55, p.r * 0.35, p.r * 0.95, p.r * 1.0, p.r * 0.42, p.r * 0.95);
+          ctx.bezierCurveTo(p.r * 0.16, p.r * 0.85, p.r * 0.06, p.r * 0.4, 0, 0);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = 'rgba(255,255,255,' + (0.8 * p.a).toFixed(2) + ')';
+        ctx.beginPath(); ctx.ellipse(0, 0, p.r * 0.11, p.r * 0.55, 0, 0, 6.2832); ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function hexToRgba(hex, a) {
+    var h = String(hex || '#ffe066').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    if (isNaN(n)) return 'rgba(255,224,102,' + a + ')';
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  // ================= polling =================
+  async function poll() {
+    try {
+      var r = await fetch('/state', { cache: 'no-store' });
+      var s = await r.json();
+      state = s;
+      applyStyle(s.style);
+      var key = (s.lyric && s.track) ? (s.lyric.platform + '_' + s.lyric.id + '_' + (s.style && s.style.convertScript)) : '';
+      if (key !== lyricKey) {
+        lyricKey = key;
+        lines = (s.lyric && s.lyric.lines) ? s.lyric.lines : [];
+        curIdx = -2;
+      }
+    } catch (e) {
+      state = null;
+    }
+    setTimeout(poll, 450);
+  }
+
+  resizeFx();
+  requestAnimationFrame(render);
+  poll();
+})();
+</script>
+</body>
+</html>
