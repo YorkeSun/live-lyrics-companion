@@ -41,14 +41,21 @@ final class MediaRemoteMonitor {
         adapterDir = dir
     }
 
+    /// 适配器是否已被判定为不可用（例如随包 framework 的架构与本机不匹配）
+    private var adapterBroken = false
+
     /// Synchronous fetch. Returns nil when nothing is registered in system Now Playing.
-    /// In a packaged (ad-hoc signed) app the in-process MediaRemote call is blocked by macOS,
-    /// so the bundled perl adapter is preferred whenever it is available.
+    /// The bundled perl adapter is preferred whenever it is available, but it is only an
+    /// aid: when it cannot run (e.g. its framework is a thin arm64 binary on an Intel Mac),
+    /// fall back to the in-process MediaRemote read instead of reporting "no playback".
     func fetch() -> NowPlaying? {
-        if adapterDir != nil {
+        if adapterDir != nil, !adapterBroken {
             useAdapter = true
-            return fetchViaAdapter()
+            if let np = fetchViaAdapter() { return np }
+            if !adapterBroken { return nil }   // 适配器可用，只是当前没有在播放
+            // 适配器不可用（如框架架构不匹配），退回进程内直连
         }
+        useAdapter = false
         return fetchDirect()
     }
 
@@ -108,11 +115,18 @@ final class MediaRemoteMonitor {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         p.arguments = [dir + "/mediaremote-adapter.pl", dir + "/MediaRemoteAdapter.framework", "get"]
         let out = Pipe()
+        let err = Pipe()
         p.standardOutput = out
-        p.standardError = Pipe()
-        do { try p.run() } catch { return nil }
+        p.standardError = err
+        do { try p.run() } catch { adapterBroken = true; return nil }
         let data = out.fileHandleForReading.readDataToEndOfFile()
+        let errData = err.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
+        if let e = String(data: errData, encoding: .utf8),
+           e.contains("Failed to load framework") || e.contains("can't be loaded") {
+            adapterBroken = true
+            return nil
+        }
         guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], !obj.isEmpty else { return nil }
         guard let title = obj["title"] as? String, !title.isEmpty else { return nil }
         var np = NowPlaying()
